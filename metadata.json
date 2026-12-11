@@ -1,0 +1,6 @@
+{
+  "name": "Mononote",
+  "description": "Minimalist monochrome Keep-style note workspace with instant capture, AI auto-tagging, checklist extraction, and Ask Notes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

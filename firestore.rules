@@ -1,0 +1,173 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidUserPrefs(data, userId) {
+      return data.keys().hasAll(['ownerId', 'themePreset', 'viewMode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'themePreset', 'viewMode', 'language', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == userId
+        && data.themePreset is string
+        && data.themePreset in ['obsidian', 'graphite', 'paper']
+        && data.viewMode is string
+        && data.viewMode in ['grid', 'list', 'compact']
+        && (!('language' in data) || (data.language is string && data.language in ['en', 'my']))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChecklistFirstItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'text', 'done'])
+        && item.keys().hasOnly(['id', 'text', 'done'])
+        && item.id is string
+        && item.id.size() >= 1
+        && item.id.size() <= 128
+        && item.text is string
+        && item.text.size() <= 500
+        && item.done is bool;
+    }
+
+    function isValidNote(data, userId, noteId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'title',
+          'content',
+          'checklist',
+          'isChecklistMode',
+          'tags',
+          'pinned',
+          'archived',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'title',
+          'content',
+          'checklist',
+          'isChecklistMode',
+          'tags',
+          'summary',
+          'pinned',
+          'archived',
+          'createdAt',
+          'updatedAt',
+          'aiOrganizedAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.id == noteId
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == userId
+        && data.title is string
+        && data.title.size() <= 300
+        && data.content is string
+        && data.content.size() <= 20000
+        && data.checklist is list
+        && data.checklist.size() <= 100
+        && (data.checklist.size() == 0 || isValidChecklistFirstItem(data.checklist[0]))
+        && data.isChecklistMode is bool
+        && data.tags is list
+        && data.tags.size() <= 10
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 48))
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 1000))
+        && data.pinned is bool
+        && data.archived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('aiOrganizedAt' in data) || (data.aiOrganizedAt is string && data.aiOrganizedAt.size() <= 64));
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrefs(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrefs(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['themePreset', 'viewMode', 'language', 'updatedAt']);
+      allow delete: if false;
+
+      match /notes/{noteId} {
+        allow get: if isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidNote(incoming(), userId, noteId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+        allow update: if isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidNote(incoming(), userId, noteId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'archived', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['checklist', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['tags', 'summary', 'checklist', 'isChecklistMode', 'aiOrganizedAt', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'checklist', 'isChecklistMode', 'tags', 'summary', 'pinned', 'archived', 'aiOrganizedAt', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

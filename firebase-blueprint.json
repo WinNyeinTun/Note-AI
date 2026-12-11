@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Synced monochrome UI and layout preferences for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID owning this preference document."
+        },
+        "themePreset": {
+          "type": "string",
+          "enum": ["obsidian", "graphite", "paper"],
+          "description": "Active surface theme preset."
+        },
+        "viewMode": {
+          "type": "string",
+          "enum": ["grid", "list", "compact"],
+          "description": "Active card layout mode."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "my"],
+          "description": "Preferred UI language (English or Burmese)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": ["ownerId", "themePreset", "viewMode", "createdAt", "updatedAt"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "A personal Keep-style note with optional checklist items, tags, and AI summary.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Note document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the note owner."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Note headline."
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Plain text body."
+        },
+        "checklist": {
+          "type": "array",
+          "description": "Bounded list of up to 100 checklist items."
+        },
+        "isChecklistMode": {
+          "type": "boolean",
+          "description": "Whether the note is displayed in checklist mode."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 10 short lowercase tags."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional AI-generated 1-sentence summary."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned to the top."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the note is archived."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        },
+        "aiOrganizedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional ISO timestamp of last AI organization."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "content",
+        "checklist",
+        "isChecklistMode",
+        "tags",
+        "pinned",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserPreferences"
+      },
+      "description": "User workspace preferences document owned exclusively by {userId}."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/Note"
+      },
+      "description": "Personal notes subcollection owned exclusively by {userId}."
+    }
+  }
+}
