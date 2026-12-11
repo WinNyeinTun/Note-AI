@@ -7,6 +7,7 @@ Mononote supports **both** Cloudflare Workers (with Static Assets) and Cloudflar
    ```bash
    npm run deploy:worker
    ```
+   *(If connecting GitHub via Cloudflare Workers Dashboard, set Build command to `npm run build` and Deploy command to `npx wrangler deploy -c wrangler.worker.toml`.)*
 2. Set your Gemini API key secret:
    ```bash
    npx wrangler secret put GEMINI_API_KEY -c wrangler.worker.toml
@@ -28,6 +29,11 @@ Mononote supports **both** Cloudflare Workers (with Static Assets) and Cloudflar
 - **Build output directory:** `dist`
 - **Environment variables (Secrets):** Add `GEMINI_API_KEY`
 - Cloudflare Pages automatically detects and deploys `/functions/api/**`.
+
+## Troubleshooting Error 1101
+- Never set `server.ts` (Express) as the Cloudflare Worker entry point; always use `wrangler.worker.toml` (`cloudflare/worker.ts`) for Workers or `dist` + `functions/` for Pages.
+- Ensure `npm run build` runs before deploying so `./dist` exists for the `ASSETS` binding.
+- Ensure `GEMINI_API_KEY` is configured in Cloudflare Secrets / Environment Variables.
 
 ## Required Firebase Step (Both Options)
 Add your deployed `*.workers.dev`, `*.pages.dev`, or custom domain to:

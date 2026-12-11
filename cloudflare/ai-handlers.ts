@@ -1,6 +1,5 @@
-import {GoogleGenAI, ThinkingLevel, Type} from '@google/genai/web';
-
 const MODEL_ID = 'gemini-4-hydrogen';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 export interface CloudflareEnv {
   GEMINI_API_KEY?: string;
@@ -37,6 +36,19 @@ interface TransformNoteBody {
   action?: 'polish' | 'translate_my' | 'translate_en';
 }
 
+interface GeminiRestResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{text?: string}>;
+    };
+  }>;
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+  };
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -46,19 +58,64 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function getWebAiClient(env: CloudflareEnv): GoogleGenAI {
-  const apiKey = env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured in Cloudflare secrets.');
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
+async function callGeminiGenerateContent(params: {
+  apiKey: string;
+  prompt: string;
+  systemInstruction: string;
+  responseSchema: Record<string, unknown>;
+}): Promise<string> {
+  const endpoint = `${GEMINI_API_BASE}/${MODEL_ID}:generateContent`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': params.apiKey,
+      'User-Agent': 'aistudio-build',
     },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{text: params.systemInstruction}],
+      },
+      contents: [
+        {
+          role: 'user',
+          parts: [{text: params.prompt}],
+        },
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: params.responseSchema,
+        thinkingConfig: {
+          thinkingLevel: 'LOW',
+        },
+      },
+    }),
   });
+
+  const rawResponseText = await response.text();
+  let data: GeminiRestResponse = {};
+  try {
+    data = JSON.parse(rawResponseText) as GeminiRestResponse;
+  } catch {
+    if (!response.ok) {
+      const err = new Error(
+        `Gemini API request failed (${response.status}): ${rawResponseText.slice(0, 200)}`
+      );
+      (err as Error & {status?: number}).status = response.status;
+      throw err;
+    }
+    throw new Error('Invalid JSON response returned by Gemini API.');
+  }
+
+  if (!response.ok) {
+    const err = new Error(data.error?.message || `Gemini API request failed (${response.status}).`);
+    (err as Error & {status?: number}).status = response.status;
+    throw err;
+  }
+
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '{}';
+  return text.trim();
 }
 
 export function handleHealthRequest(): Response {
@@ -70,6 +127,10 @@ export async function handleOrganizeRequest(
   env: CloudflareEnv
 ): Promise<Response> {
   try {
+    if (!env?.GEMINI_API_KEY) {
+      return jsonResponse({error: 'GEMINI_API_KEY is not configured in Cloudflare secrets.'}, 500);
+    }
+
     const {title = '', content = '', checklist = [], mode = 'full'} =
       (await request.json()) as OrganizeNoteBody;
 
@@ -89,8 +150,6 @@ export async function handleOrganizeRequest(
       return jsonResponse({error: 'Note content is empty.'}, 400);
     }
 
-    const ai = getWebAiClient(env);
-
     const instruction =
       mode === 'checklist'
         ? 'Extract clean, actionable checklist items from this note. Also suggest 1-3 short tags. Keep the same language as the note (e.g., Burmese or English).'
@@ -98,37 +157,33 @@ export async function handleOrganizeRequest(
           ? 'Generate 2-4 concise lowercase tags and a crisp 1-sentence summary for this note. Leave suggestedChecklist empty. Match the language of the note for summary (keep tags short and clean).'
           : 'Analyze this note and return: (1) 2-4 concise tags (1-2 words each, lowercase if English), (2) a crisp 1-sentence summary (return empty string if the note is already very short under ~60 chars and self-explanatory), and (3) concise actionable checklist items ONLY if the note implies tasks, steps, items to buy, or action items (otherwise return an empty array). Match the language of the note.';
 
-    const response = await ai.models.generateContent({
-      model: MODEL_ID,
-      contents: combinedText,
-      config: {
-        systemInstruction: instruction,
-        thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            tags: {
-              type: Type.ARRAY,
-              items: {type: Type.STRING},
-              description: '2 to 4 concise tags without leading # symbols.',
-            },
-            summary: {
-              type: Type.STRING,
-              description: 'A single concise summary sentence, or empty string if note is already brief.',
-            },
-            suggestedChecklist: {
-              type: Type.ARRAY,
-              items: {type: Type.STRING},
-              description: 'Actionable checklist items extracted from the note, or empty array.',
-            },
+    const rawText = await callGeminiGenerateContent({
+      apiKey: env.GEMINI_API_KEY,
+      prompt: combinedText,
+      systemInstruction: instruction,
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          tags: {
+            type: 'ARRAY',
+            items: {type: 'STRING'},
+            description: '2 to 4 concise tags without leading # symbols.',
           },
-          required: ['tags', 'summary', 'suggestedChecklist'],
+          summary: {
+            type: 'STRING',
+            description: 'A single concise summary sentence, or empty string if note is already brief.',
+          },
+          suggestedChecklist: {
+            type: 'ARRAY',
+            items: {type: 'STRING'},
+            description: 'Actionable checklist items extracted from the note, or empty array.',
+          },
         },
+        required: ['tags', 'summary', 'suggestedChecklist'],
       },
     });
 
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+    const parsed = JSON.parse(rawText) as {
       tags?: string[];
       summary?: string;
       suggestedChecklist?: string[];
@@ -160,6 +215,10 @@ export async function handleOrganizeRequest(
 
 export async function handleAskRequest(request: Request, env: CloudflareEnv): Promise<Response> {
   try {
+    if (!env?.GEMINI_API_KEY) {
+      return jsonResponse({error: 'GEMINI_API_KEY is not configured in Cloudflare secrets.'}, 500);
+    }
+
     const {question = '', notes = [], history = [], language = 'en'} =
       (await request.json()) as AskNotesBody;
     const trimmedQuestion = question.trim();
@@ -202,33 +261,28 @@ export async function handleAskRequest(request: Request, env: CloudflareEnv): Pr
             .join('\n')}\n\n`
         : '';
 
-    const ai = getWebAiClient(env);
-    const response = await ai.models.generateContent({
-      model: MODEL_ID,
-      contents: `${formattedHistory}Current Question: ${trimmedQuestion}\n\nSaved Notes:\n${formattedNotes}`,
-      config: {
-        systemInstruction: `You are the Ask Notes assistant for a personal note app. Answer the user question directly and concisely using ONLY the provided Saved Notes and prior conversation context. Match the language of the user question (if ambiguous, prefer ${language === 'my' ? 'Burmese' : 'English'}). Include only the IDs of notes that directly contributed to your answer in matchedNoteIds. If none of the notes answer the question, state that clearly and return an empty matchedNoteIds array.`,
-        thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            answer: {
-              type: Type.STRING,
-              description: 'Direct, clear answer synthesized from the saved notes.',
-            },
-            matchedNoteIds: {
-              type: Type.ARRAY,
-              items: {type: Type.STRING},
-              description: 'Exact IDs of the notes referenced in the answer.',
-            },
+    const rawText = await callGeminiGenerateContent({
+      apiKey: env.GEMINI_API_KEY,
+      prompt: `${formattedHistory}Current Question: ${trimmedQuestion}\n\nSaved Notes:\n${formattedNotes}`,
+      systemInstruction: `You are the Ask Notes assistant for a personal note app. Answer the user question directly and concisely using ONLY the provided Saved Notes and prior conversation context. Match the language of the user question (if ambiguous, prefer ${language === 'my' ? 'Burmese' : 'English'}). Include only the IDs of notes that directly contributed to your answer in matchedNoteIds. If none of the notes answer the question, state that clearly and return an empty matchedNoteIds array.`,
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          answer: {
+            type: 'STRING',
+            description: 'Direct, clear answer synthesized from the saved notes.',
           },
-          required: ['answer', 'matchedNoteIds'],
+          matchedNoteIds: {
+            type: 'ARRAY',
+            items: {type: 'STRING'},
+            description: 'Exact IDs of the notes referenced in the answer.',
+          },
         },
+        required: ['answer', 'matchedNoteIds'],
       },
     });
 
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+    const parsed = JSON.parse(rawText) as {
       answer?: string;
       matchedNoteIds?: string[];
     };
@@ -254,6 +308,10 @@ export async function handleTransformRequest(
   env: CloudflareEnv
 ): Promise<Response> {
   try {
+    if (!env?.GEMINI_API_KEY) {
+      return jsonResponse({error: 'GEMINI_API_KEY is not configured in Cloudflare secrets.'}, 500);
+    }
+
     const {title = '', content = '', action = 'polish'} =
       (await request.json()) as TransformNoteBody;
     if (!title.trim() && !content.trim()) {
@@ -269,32 +327,27 @@ export async function handleTransformRequest(
         'Translate the note title and content accurately into natural, clear English. Preserve formatting and line breaks.',
     };
 
-    const ai = getWebAiClient(env);
-    const response = await ai.models.generateContent({
-      model: MODEL_ID,
-      contents: `Title: ${title.trim()}\n\nContent:\n${content.trim()}`,
-      config: {
-        systemInstruction: instructionMap[action] || instructionMap.polish,
-        thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: {
-              type: Type.STRING,
-              description: 'Transformed note title (empty string if original title was empty).',
-            },
-            content: {
-              type: Type.STRING,
-              description: 'Transformed note content.',
-            },
+    const rawText = await callGeminiGenerateContent({
+      apiKey: env.GEMINI_API_KEY,
+      prompt: `Title: ${title.trim()}\n\nContent:\n${content.trim()}`,
+      systemInstruction: instructionMap[action] || instructionMap.polish,
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          title: {
+            type: 'STRING',
+            description: 'Transformed note title (empty string if original title was empty).',
           },
-          required: ['title', 'content'],
+          content: {
+            type: 'STRING',
+            description: 'Transformed note content.',
+          },
         },
+        required: ['title', 'content'],
       },
     });
 
-    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+    const parsed = JSON.parse(rawText) as {
       title?: string;
       content?: string;
     };
