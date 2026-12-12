@@ -5,6 +5,11 @@ import {
   handleTransformRequest,
   type CloudflareEnv,
 } from './ai-handlers';
+import {
+  handleGalaxyAiEdit,
+  handleGalaxyGetServers,
+  handleGalaxyPublishServers,
+} from './galaxy-handlers';
 
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
@@ -25,6 +30,18 @@ export default {
 
       if (url.pathname === '/api/ai/transform' && request.method === 'POST') {
         return await handleTransformRequest(request, env);
+      }
+
+      if (url.pathname === '/api/galaxy/servers' && request.method === 'GET') {
+        return await handleGalaxyGetServers(request, env);
+      }
+
+      if (url.pathname === '/api/galaxy/servers' && request.method === 'POST') {
+        return await handleGalaxyPublishServers(request, env);
+      }
+
+      if (url.pathname === '/api/galaxy/ai-edit' && request.method === 'POST') {
+        return await handleGalaxyAiEdit(request, env);
       }
 
       if (url.pathname.startsWith('/api/')) {

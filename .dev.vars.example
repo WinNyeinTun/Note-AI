@@ -1,2 +1,6 @@
 # Local secrets for `wrangler dev` / `wrangler pages dev`
 GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
+GITHUB_TOKEN="YOUR_GITHUB_FINE_GRAINED_TOKEN"
+GALAXY_GITHUB_REPO="proxzero/galaxy-subdomain"
+GALAXY_GITHUB_BRANCH="main"
+GALAXY_GITHUB_PATH="servers.txt"

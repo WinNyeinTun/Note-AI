@@ -4,6 +4,12 @@ import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {GoogleGenAI, ThinkingLevel, Type} from '@google/genai';
+import {
+  handleGalaxyGetServers,
+  handleGalaxyPublishServers,
+  normalizeAndValidateServersContent,
+  verifyAdminToken,
+} from './cloudflare/galaxy-handlers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,6 +43,7 @@ interface AskNotesBody {
   question?: string;
   language?: 'en' | 'my';
   history?: Array<{role: 'user' | 'assistant'; text: string}>;
+  galaxyMemory?: string[];
   notes?: Array<{
     id: string;
     title: string;
@@ -157,7 +164,13 @@ async function createServer() {
 
   app.post('/api/ai/ask', async (req, res) => {
     try {
-      const {question = '', notes = [], history = [], language = 'en'} = req.body as AskNotesBody;
+      const {
+        question = '',
+        notes = [],
+        history = [],
+        galaxyMemory = [],
+        language = 'en',
+      } = req.body as AskNotesBody;
       const trimmedQuestion = question.trim();
 
       if (!trimmedQuestion) {
@@ -165,7 +178,12 @@ async function createServer() {
         return;
       }
 
-      if (!Array.isArray(notes) || notes.length === 0) {
+      const validNotes = Array.isArray(notes) ? notes : [];
+      const validMemory = Array.isArray(galaxyMemory)
+        ? galaxyMemory.map((m) => String(m).trim()).filter(Boolean).slice(0, 20)
+        : [];
+
+      if (validNotes.length === 0 && validMemory.length === 0) {
         res.json({
           answer:
             language === 'my'
@@ -176,7 +194,7 @@ async function createServer() {
         return;
       }
 
-      const formattedNotes = notes
+      const formattedNotes = validNotes
         .slice(0, 80)
         .map((note) => {
           const parts = [`[ID: ${note.id}]`, `Title: ${note.title || '(Untitled)'}`];
@@ -192,6 +210,13 @@ async function createServer() {
         })
         .join('\n\n---\n\n');
 
+      const formattedGalaxyMemory =
+        validMemory.length > 0
+          ? `\n\nGalaxy Tunnel Config Change Memory (servers.txt updates):\n${validMemory
+              .map((entry) => `- ${entry}`)
+              .join('\n')}`
+          : '';
+
       const formattedHistory = Array.isArray(history) && history.length > 0
         ? `Previous Conversation:\n${history
             .slice(-6)
@@ -202,10 +227,10 @@ async function createServer() {
       const ai = getAiClient();
       const response = await ai.models.generateContent({
         model: MODEL_ID,
-        contents: `${formattedHistory}Current Question: ${trimmedQuestion}\n\nSaved Notes:\n${formattedNotes}`,
+        contents: `${formattedHistory}Current Question: ${trimmedQuestion}\n\nSaved Notes:\n${formattedNotes || '(No text notes)'}${formattedGalaxyMemory}`,
         config: {
           systemInstruction:
-            `You are the Ask Notes assistant for a personal note app. Answer the user question directly and concisely using ONLY the provided Saved Notes and prior conversation context. Match the language of the user question (if ambiguous, prefer ${language === 'my' ? 'Burmese' : 'English'}). Include only the IDs of notes that directly contributed to your answer in matchedNoteIds. If none of the notes answer the question, state that clearly and return an empty matchedNoteIds array.`,
+            `You are the Ask Notes assistant for a personal note app. Answer the user question directly and concisely using ONLY the provided Saved Notes, Galaxy Tunnel Config Change Memory, and prior conversation context. Match the language of the user question (if ambiguous, prefer ${language === 'my' ? 'Burmese' : 'English'}). Include only the IDs of notes that directly contributed to your answer in matchedNoteIds. If none of the notes or logs answer the question, state that clearly and return an empty matchedNoteIds array.`,
           thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
           responseMimeType: 'application/json',
           responseSchema: {
@@ -231,7 +256,7 @@ async function createServer() {
         matchedNoteIds?: string[];
       };
 
-      const validIds = new Set(notes.map((n) => n.id));
+      const validIds = new Set(validNotes.map((n) => n.id));
       const matchedNoteIds = Array.isArray(parsed.matchedNoteIds)
         ? parsed.matchedNoteIds.filter((id) => validIds.has(id))
         : [];
@@ -308,6 +333,161 @@ async function createServer() {
       res.status(status).json({
         error: err.message || 'Failed to transform note with Gemini.',
       });
+    }
+  });
+
+  app.get('/api/galaxy/servers', async (req, res) => {
+    const webReq = new Request('http://localhost/api/galaxy/servers', {
+      method: 'GET',
+      headers: req.headers.authorization ? {Authorization: req.headers.authorization} : {},
+    });
+    const cfRes = await handleGalaxyGetServers(webReq, {
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+      GALAXY_GITHUB_REPO: process.env.GALAXY_GITHUB_REPO,
+      GALAXY_GITHUB_BRANCH: process.env.GALAXY_GITHUB_BRANCH,
+      GALAXY_GITHUB_PATH: process.env.GALAXY_GITHUB_PATH,
+      ADMIN_EMAIL: process.env.ADMIN_EMAIL,
+    });
+    res.status(cfRes.status).type('application/json').send(await cfRes.text());
+  });
+
+  app.post('/api/galaxy/servers', async (req, res) => {
+    const webReq = new Request('http://localhost/api/galaxy/servers', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(req.headers.authorization ? {Authorization: req.headers.authorization} : {}),
+      },
+      body: JSON.stringify(req.body ?? {}),
+    });
+    const cfRes = await handleGalaxyPublishServers(webReq, {
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+      GALAXY_GITHUB_REPO: process.env.GALAXY_GITHUB_REPO,
+      GALAXY_GITHUB_BRANCH: process.env.GALAXY_GITHUB_BRANCH,
+      GALAXY_GITHUB_PATH: process.env.GALAXY_GITHUB_PATH,
+      ADMIN_EMAIL: process.env.ADMIN_EMAIL,
+    });
+    res.status(cfRes.status).type('application/json').send(await cfRes.text());
+  });
+
+  app.post('/api/galaxy/ai-edit', async (req, res) => {
+    try {
+      const webReq = new Request('http://localhost/api/galaxy/ai-edit', {
+        method: 'POST',
+        headers: req.headers.authorization ? {Authorization: req.headers.authorization} : {},
+      });
+      const authCheck = await verifyAdminToken(webReq, {
+        ADMIN_EMAIL: process.env.ADMIN_EMAIL,
+      });
+      if (!authCheck.ok) {
+        res.status(authCheck.response.status).type('application/json').send(await authCheck.response.text());
+        return;
+      }
+
+      const {
+        instruction = '',
+        currentContent = '',
+        noteContent = '',
+        historySummary = [],
+        language = 'en',
+      } = req.body as {
+        instruction?: string;
+        currentContent?: string;
+        noteContent?: string;
+        historySummary?: string[];
+        language?: 'en' | 'my';
+      };
+
+      if (!instruction.trim() && !noteContent.trim()) {
+        res.status(400).json({error: 'Please enter an instruction or select note configs.'});
+        return;
+      }
+
+      const memoryBlock =
+        Array.isArray(historySummary) && historySummary.length > 0
+          ? `Previous servers.txt Change Memory (newest first):\n${historySummary
+              .slice(0, 15)
+              .map((item) => `- ${item}`)
+              .join('\n')}`
+          : 'Previous Change Memory: (none recorded yet)';
+
+      const prompt = [
+        `User Instruction:\n${instruction.trim() || 'Merge or update servers.txt using the provided note configs cleanly.'}`,
+        noteContent.trim() ? `Note Content / Config Snippets:\n${noteContent.trim()}` : '',
+        memoryBlock,
+        `Current Live servers.txt:\n${currentContent.trim() || '(empty)'}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n---\n\n');
+
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_ID,
+        contents: prompt,
+        config: {
+          systemInstruction: `You are the Galaxy Tunnel Config Agent managing proxzero/galaxy-subdomain/servers.txt.
+Each non-empty line in updatedContent MUST be a valid VPN URI starting with vless://, trojan://, vmess://, or ss://.
+Rules:
+1. Never alter existing working UUIDs, hosts, ports, SNIs, or paths unless the user explicitly asks to change or remove them.
+2. Keep the clean "#GT-XX · Protocol TLS" label convention when numbering or adding nodes unless specified otherwise.
+3. For safety on VLESS/Trojan links, keep allowInsecure=0 and insecure=0 unless explicitly requested otherwise.
+4. Use the Previous Change Memory to stay consistent with prior edits (e.g., if the user says "undo last remove" or "continue numbering").
+5. Write summary in ${language === 'my' ? 'natural Burmese (concise 1 sentence)' : 'concise English (1 sentence)'}.`,
+          thinkingConfig: {thinkingLevel: ThinkingLevel.LOW},
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              updatedContent: {
+                type: Type.STRING,
+                description: 'Complete updated servers.txt content, one URI per line.',
+              },
+              summary: {
+                type: Type.STRING,
+                description: 'Concise 1-sentence summary of the changes made.',
+              },
+              action: {
+                type: Type.STRING,
+                enum: ['add', 'update', 'remove', 'reorder', 'sync'],
+              },
+              commitMessage: {
+                type: Type.STRING,
+                description: 'Short git commit message under 80 characters.',
+              },
+            },
+            required: ['updatedContent', 'summary', 'action', 'commitMessage'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        updatedContent?: string;
+        summary?: string;
+        action?: 'add' | 'update' | 'remove' | 'reorder' | 'sync';
+        commitMessage?: string;
+      };
+
+      const validated = normalizeAndValidateServersContent(parsed.updatedContent ?? '');
+      if (!validated.ok) {
+        res.status(422).json({error: `AI generated invalid node lines: ${validated.error}`});
+        return;
+      }
+
+      res.json({
+        updatedContent: validated.content,
+        nodeCount: validated.nodeCount,
+        summary: (parsed.summary || 'Updated servers.txt configuration.').trim().slice(0, 900),
+        action: parsed.action || 'update',
+        commitMessage: (parsed.commitMessage || 'chore(nodes): update servers.txt via AI Agent')
+          .trim()
+          .slice(0, 120),
+      });
+    } catch (error) {
+      const err = error as {message?: string; status?: number};
+      const status = typeof err.status === 'number' && err.status >= 400 ? err.status : 500;
+      res.status(status).json({error: err.message || 'AI agent failed to edit servers.txt.'});
     }
   });
 

@@ -6,6 +6,7 @@
 3. **Immutable Identity & Creation Time**: `ownerId`, `id`, and `createdAt` cannot be modified after creation.
 4. **Server-Side Temporal Integrity**: `createdAt` on create and `updatedAt` on create/update must equal `request.time`.
 5. **Bounded Payloads**: `title <= 300`, `content <= 20000`, `summary <= 1000`, `tags <= 10` items, `checklist <= 100` items, and document IDs match `^[a-zA-Z0-9_\-]+$` up to 128 chars.
+6. **Immutable Galaxy Sync Logs**: Every record in `/users/{userId}/galaxyLogs/{logId}` belongs strictly to `request.auth.uid == userId`, is validated by `isValidGalaxyLog` (`summary <= 1000`, `commitSha <= 64`, `snapshotContent <= 50000`, `nodeCount` in `0..500`, `createdAt == request.time`), and cannot be updated (`allow update: if false`).
 
 ## 2. Adversarial Payloads ("Dirty Dozen")
 1. Unauthenticated read or write on `/users/u1/notes/n1` -> `PERMISSION_DENIED`.
@@ -20,3 +21,5 @@
 10. Client-forged timestamps (`createdAt` or `updatedAt` != `request.time`) -> `PERMISSION_DENIED`.
 11. Mutating immutable `createdAt` or `ownerId` during note update -> `PERMISSION_DENIED`.
 12. Blanket user listing (`list` on `/users`) -> `PERMISSION_DENIED`.
+13. Mutating an existing `/users/u1/galaxyLogs/g1` document -> `PERMISSION_DENIED`.
+14. Oversized `snapshotContent > 50000` or invalid `action` in `/users/u1/galaxyLogs/g1` -> `PERMISSION_DENIED`.

@@ -9,6 +9,7 @@ import {
   Loader2,
   Pin,
   Plus,
+  Server,
   Sparkles,
   Trash2,
   Wand2,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import type {Translations} from '../i18n/translations';
 import {organizeNoteWithAI, transformNoteWithAI} from '../services/aiService';
+import {extractNodeUrisFromText} from '../services/galaxyService';
 import type {ChecklistItem, Language, Note} from '../types/note';
 
 interface NoteEditorModalProps {
@@ -23,6 +25,7 @@ interface NoteEditorModalProps {
   onSave: (updated: Note) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
+  onSyncToGalaxy?: (note: Note) => void;
   language: Language;
   t: Translations;
 }
@@ -32,6 +35,7 @@ export function NoteEditorModal({
   onSave,
   onDelete,
   onClose,
+  onSyncToGalaxy,
   language,
   t,
 }: NoteEditorModalProps) {
@@ -175,6 +179,10 @@ export function NoteEditorModal({
   const translateTarget: 'translate_en' | 'translate_my' = hasBurmeseChars
     ? 'translate_en'
     : 'translate_my';
+  const hasNodeUris =
+    extractNodeUrisFromText(
+      [title, content, ...checklist.map((i) => i.text)].join('\n')
+    ).length > 0;
 
   return (
     <div
@@ -447,6 +455,27 @@ export function NoteEditorModal({
               )}
               <span>{hasBurmeseChars ? t.translateToEn : t.translateToMy}</span>
             </button>
+
+            {hasNodeUris && onSyncToGalaxy && (
+              <button
+                type="button"
+                onClick={() => {
+                  const updated = buildUpdatedNote();
+                  onSave(updated);
+                  onClose();
+                  onSyncToGalaxy(updated);
+                }}
+                className="px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                style={{
+                  borderColor: 'var(--border-strong)',
+                  color: 'var(--text-primary)',
+                  backgroundColor: 'var(--bg-canvas)',
+                }}
+              >
+                <Server className="w-3.5 h-3.5" />
+                <span>{t.galaxySyncFromNote}</span>
+              </button>
+            )}
 
             <button
               type="button"

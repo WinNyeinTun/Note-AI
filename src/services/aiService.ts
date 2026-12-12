@@ -31,6 +31,7 @@ export async function askNotesWithAI(params: {
   question: string;
   notes: Note[];
   history?: AskTurn[];
+  galaxyMemory?: string[];
   language?: Language;
 }): Promise<AskNotesResponse> {
   const response = await fetch('/api/ai/ask', {
@@ -39,6 +40,7 @@ export async function askNotesWithAI(params: {
     body: JSON.stringify({
       question: params.question,
       history: params.history ?? [],
+      galaxyMemory: params.galaxyMemory ?? [],
       language: params.language ?? 'en',
       notes: params.notes.map((n) => ({
         id: n.id,

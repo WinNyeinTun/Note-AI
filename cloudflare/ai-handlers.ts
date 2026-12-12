@@ -3,6 +3,11 @@ const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models
 
 export interface CloudflareEnv {
   GEMINI_API_KEY?: string;
+  GITHUB_TOKEN?: string;
+  GALAXY_GITHUB_REPO?: string;
+  GALAXY_GITHUB_BRANCH?: string;
+  GALAXY_GITHUB_PATH?: string;
+  ADMIN_EMAIL?: string;
   ASSETS?: {
     fetch: (input: Request | URL | string, init?: RequestInit) => Promise<Response>;
   };
@@ -19,6 +24,7 @@ interface AskNotesBody {
   question?: string;
   language?: 'en' | 'my';
   history?: Array<{role: 'user' | 'assistant'; text: string}>;
+  galaxyMemory?: string[];
   notes?: Array<{
     id: string;
     title: string;
@@ -219,7 +225,7 @@ export async function handleAskRequest(request: Request, env: CloudflareEnv): Pr
       return jsonResponse({error: 'GEMINI_API_KEY is not configured in Cloudflare secrets.'}, 500);
     }
 
-    const {question = '', notes = [], history = [], language = 'en'} =
+    const {question = '', notes = [], history = [], galaxyMemory = [], language = 'en'} =
       (await request.json()) as AskNotesBody;
     const trimmedQuestion = question.trim();
 
@@ -227,7 +233,12 @@ export async function handleAskRequest(request: Request, env: CloudflareEnv): Pr
       return jsonResponse({error: 'Please enter a question to ask your notes.'}, 400);
     }
 
-    if (!Array.isArray(notes) || notes.length === 0) {
+    const validNotes = Array.isArray(notes) ? notes : [];
+    const validMemory = Array.isArray(galaxyMemory)
+      ? galaxyMemory.map((m) => String(m).trim()).filter(Boolean).slice(0, 20)
+      : [];
+
+    if (validNotes.length === 0 && validMemory.length === 0) {
       return jsonResponse({
         answer:
           language === 'my'
@@ -237,7 +248,7 @@ export async function handleAskRequest(request: Request, env: CloudflareEnv): Pr
       });
     }
 
-    const formattedNotes = notes
+    const formattedNotes = validNotes
       .slice(0, 80)
       .map((note) => {
         const parts = [`[ID: ${note.id}]`, `Title: ${note.title || '(Untitled)'}`];
@@ -253,6 +264,13 @@ export async function handleAskRequest(request: Request, env: CloudflareEnv): Pr
       })
       .join('\n\n---\n\n');
 
+    const formattedGalaxyMemory =
+      validMemory.length > 0
+        ? `\n\nGalaxy Tunnel Config Change Memory (servers.txt updates):\n${validMemory
+            .map((entry) => `- ${entry}`)
+            .join('\n')}`
+        : '';
+
     const formattedHistory =
       Array.isArray(history) && history.length > 0
         ? `Previous Conversation:\n${history
@@ -263,8 +281,8 @@ export async function handleAskRequest(request: Request, env: CloudflareEnv): Pr
 
     const rawText = await callGeminiGenerateContent({
       apiKey: env.GEMINI_API_KEY,
-      prompt: `${formattedHistory}Current Question: ${trimmedQuestion}\n\nSaved Notes:\n${formattedNotes}`,
-      systemInstruction: `You are the Ask Notes assistant for a personal note app. Answer the user question directly and concisely using ONLY the provided Saved Notes and prior conversation context. Match the language of the user question (if ambiguous, prefer ${language === 'my' ? 'Burmese' : 'English'}). Include only the IDs of notes that directly contributed to your answer in matchedNoteIds. If none of the notes answer the question, state that clearly and return an empty matchedNoteIds array.`,
+      prompt: `${formattedHistory}Current Question: ${trimmedQuestion}\n\nSaved Notes:\n${formattedNotes || '(No text notes)'}${formattedGalaxyMemory}`,
+      systemInstruction: `You are the Ask Notes assistant for a personal note app. Answer the user question directly and concisely using ONLY the provided Saved Notes, Galaxy Tunnel Config Change Memory, and prior conversation context. Match the language of the user question (if ambiguous, prefer ${language === 'my' ? 'Burmese' : 'English'}). Include only the IDs of notes that directly contributed to your answer in matchedNoteIds. If none of the notes or logs answer the question, state that clearly and return an empty matchedNoteIds array.`,
       responseSchema: {
         type: 'OBJECT',
         properties: {
@@ -287,7 +305,7 @@ export async function handleAskRequest(request: Request, env: CloudflareEnv): Pr
       matchedNoteIds?: string[];
     };
 
-    const validIds = new Set(notes.map((n) => n.id));
+    const validIds = new Set(validNotes.map((n) => n.id));
     const matchedNoteIds = Array.isArray(parsed.matchedNoteIds)
       ? parsed.matchedNoteIds.filter((id) => validIds.has(id))
       : [];

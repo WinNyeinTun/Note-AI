@@ -45,3 +45,44 @@ export interface TransformNoteResponse {
   title: string;
   content: string;
 }
+
+export type GalaxySyncAction = 'add' | 'update' | 'remove' | 'reorder' | 'sync' | 'rollback';
+
+export interface GalaxySyncLog {
+  id: string;
+  action: GalaxySyncAction;
+  summary: string;
+  commitSha: string;
+  nodeCount: number;
+  snapshotContent: string;
+  sourceNoteId?: string;
+  createdAt: string;
+}
+
+export interface GalaxyServersResponse {
+  content: string;
+  sha: string;
+  htmlUrl: string;
+  repo: string;
+  branch: string;
+  path: string;
+  nodeCount: number;
+  hasGithubToken: boolean;
+}
+
+export interface GalaxyAiEditResponse {
+  updatedContent: string;
+  nodeCount: number;
+  summary: string;
+  action: Exclude<GalaxySyncAction, 'rollback'>;
+  commitMessage: string;
+}
+
+export interface GalaxyPublishResponse {
+  ok: boolean;
+  content: string;
+  sha: string;
+  commitSha: string;
+  commitUrl: string;
+  nodeCount: number;
+}

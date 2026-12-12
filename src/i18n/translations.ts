@@ -73,6 +73,32 @@ export interface Translations {
   optionalDetailsPlaceholder: string;
   writeNotePlaceholder: string;
   syncedLocalNotes: (count: number) => string;
+  galaxyNavLabel: string;
+  galaxySyncFromNote: string;
+  galaxyTitle: string;
+  galaxySubtitle: string;
+  galaxySignInRequired: string;
+  galaxyAdminRestricted: (email: string) => string;
+  galaxyTokenMissing: string;
+  galaxyTabNodes: string;
+  galaxyTabRaw: string;
+  galaxyTabMemory: string;
+  galaxyAiPlaceholder: string;
+  galaxyRunAi: string;
+  galaxyRunningAi: string;
+  galaxyFromNoteBanner: (count: number) => string;
+  galaxyMergeWithAi: string;
+  galaxyAppendRaw: string;
+  galaxyAddUriPlaceholder: string;
+  galaxyAddUriButton: string;
+  galaxyCommitPlaceholder: string;
+  galaxyResetDraft: string;
+  galaxyPublish: string;
+  galaxyPublishing: string;
+  galaxyPublishedToast: (count: number) => string;
+  galaxyRestoreSnapshot: string;
+  galaxyEmptyMemory: string;
+  galaxyRefreshLive: string;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
@@ -153,6 +179,36 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     writeNotePlaceholder: 'Write your note...',
     syncedLocalNotes: (count) =>
       `Synced ${count} local note${count > 1 ? 's' : ''} to your Google account.`,
+    galaxyNavLabel: 'Galaxy Nodes',
+    galaxySyncFromNote: 'Sync to servers.txt',
+    galaxyTitle: 'Galaxy Tunnel · servers.txt',
+    galaxySubtitle: 'Edit VLESS/Trojan nodes directly with AI memory — zero rebuild needed.',
+    galaxySignInRequired: 'Sign in with your Google admin account to fetch and update servers.txt.',
+    galaxyAdminRestricted: (email) =>
+      `Publishing servers.txt is restricted to the admin account (${email}).`,
+    galaxyTokenMissing:
+      'GITHUB_TOKEN is not set yet in server secrets. You can preview and test AI edits now; add GITHUB_TOKEN to publish live.',
+    galaxyTabNodes: 'Nodes',
+    galaxyTabRaw: 'Raw servers.txt',
+    galaxyTabMemory: 'AI Memory Log',
+    galaxyAiPlaceholder:
+      'Tell AI Agent what to change (e.g. "Add this node as GT-20", "Remove GT-03", "Fix allowInsecure=0")...',
+    galaxyRunAi: 'Run AI Agent',
+    galaxyRunningAi: 'Updating...',
+    galaxyFromNoteBanner: (count) => `${count} node URI${count > 1 ? 's' : ''} detected in note`,
+    galaxyMergeWithAi: 'Merge with AI',
+    galaxyAppendRaw: 'Append Lines',
+    galaxyAddUriPlaceholder: 'Paste vless:// or trojan:// URI to add...',
+    galaxyAddUriButton: 'Add',
+    galaxyCommitPlaceholder: 'Commit message (optional)',
+    galaxyResetDraft: 'Reset',
+    galaxyPublish: 'Publish servers.txt',
+    galaxyPublishing: 'Publishing...',
+    galaxyPublishedToast: (count) => `Published ${count} nodes to servers.txt and saved to AI Memory.`,
+    galaxyRestoreSnapshot: 'Load Snapshot',
+    galaxyEmptyMemory:
+      'No sync history yet. Every update published from Mononote is remembered here in Firebase.',
+    galaxyRefreshLive: 'Refresh Live',
   },
   my: {
     searchTab: 'ရှာရန်',
@@ -230,5 +286,37 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     optionalDetailsPlaceholder: 'အသေးစိတ်အချက်အလက် (ထည့်လိုပါက)...',
     writeNotePlaceholder: 'မှတ်စုရေးပါ...',
     syncedLocalNotes: (count) => `Local မှတ်စု ${count} ခုကို Google Account သို့ Sync လုပ်ပြီးပါပြီ။`,
+    galaxyNavLabel: 'Galaxy Nodes',
+    galaxySyncFromNote: 'servers.txt သို့ပို့မည်',
+    galaxyTitle: 'Galaxy Tunnel · servers.txt',
+    galaxySubtitle: 'Rebuild မလိုဘဲ VLESS/Trojan node များကို AI Memory ဖြင့် တိုက်ရိုက်ပြင်ဆင်ပါ။',
+    galaxySignInRequired:
+      'servers.txt ကို ဖတ်ရှု/ပြင်ဆင်ရန် သင့် Google Admin အကောင့်ဖြင့် ဝင်ရောက်ပါ။',
+    galaxyAdminRestricted: (email) =>
+      `servers.txt ပြင်ဆင်ခွင့်ကို Admin အကောင့် (${email}) တစ်ခုတည်းသာ ခွင့်ပြုထားပါသည်။`,
+    galaxyTokenMissing:
+      'Server secrets ထဲတွင် GITHUB_TOKEN မထည့်ရသေးပါ။ Preview နှင့် AI Agent ကို စမ်းသုံးနိုင်ပြီး Live Push လုပ်ရန် GITHUB_TOKEN ထည့်ပေးပါ။',
+    galaxyTabNodes: 'Nodes စာရင်း',
+    galaxyTabRaw: 'Raw servers.txt',
+    galaxyTabMemory: 'AI Memory မှတ်တမ်း',
+    galaxyAiPlaceholder:
+      'AI Agent ကို ခိုင်းစေရန် (ဥပမာ - "ဒီ node ကို GT-20 နာမည်နဲ့ထည့်ပေး", "GT-03 ဖြုတ်ပေး")...',
+    galaxyRunAi: 'AI ဖြင့်ပြင်မည်',
+    galaxyRunningAi: 'ပြင်နေသည်...',
+    galaxyFromNoteBanner: (count) => `Note ထဲမှ Node URI ${count} ခု တွေ့ရှိထားသည်`,
+    galaxyMergeWithAi: 'AI ဖြင့်ပေါင်းထည့်',
+    galaxyAppendRaw: 'အောက်ဆုံးထည့်',
+    galaxyAddUriPlaceholder: 'vless:// သို့မဟုတ် trojan:// link ထည့်ရန်...',
+    galaxyAddUriButton: 'ထည့်မည်',
+    galaxyCommitPlaceholder: 'Commit မှတ်ချက် (ထည့်လိုပါက)',
+    galaxyResetDraft: 'ပြန်စမည်',
+    galaxyPublish: 'servers.txt သို့ Live တင်မည်',
+    galaxyPublishing: 'တင်နေသည်...',
+    galaxyPublishedToast: (count) =>
+      `Node ${count} ခုကို servers.txt သို့ တင်ပြီး Firebase Memory ထဲ သိမ်းဆည်းပြီးပါပြီ။`,
+    galaxyRestoreSnapshot: 'ပြန်ယူမည်',
+    galaxyEmptyMemory:
+      'ပြင်ဆင်မှုမှတ်တမ်း မရှိသေးပါ။ Mononote မှ ပြင်သမျှကို Firebase ထဲတွင် AI မှတ်မိနေစေရန် အမြဲသိမ်းပေးပါမည်။',
+    galaxyRefreshLive: 'Live ပြန်ခေါ်',
   },
 };

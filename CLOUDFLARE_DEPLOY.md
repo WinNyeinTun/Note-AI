@@ -8,9 +8,10 @@ Mononote supports **both** Cloudflare Workers (with Static Assets) and Cloudflar
    npm run deploy:worker
    ```
    *(If connecting GitHub via Cloudflare Workers Dashboard, set Build command to `npm run build` and Deploy command to `npx wrangler deploy -c wrangler.worker.toml`.)*
-2. Set your Gemini API key secret:
+2. Set your secrets (`GEMINI_API_KEY` and `GITHUB_TOKEN` for Galaxy Nodes sync):
    ```bash
    npx wrangler secret put GEMINI_API_KEY -c wrangler.worker.toml
+   npx wrangler secret put GITHUB_TOKEN -c wrangler.worker.toml
    ```
 
 ## Option 2: Cloudflare Pages (`wrangler.pages.toml` + `functions/`)
@@ -19,15 +20,16 @@ Mononote supports **both** Cloudflare Workers (with Static Assets) and Cloudflar
    ```bash
    npm run deploy:pages
    ```
-2. Set your Gemini API key secret:
+2. Set your secrets (`GEMINI_API_KEY` and `GITHUB_TOKEN`):
    ```bash
    npx wrangler pages secret put GEMINI_API_KEY --project-name=mononote
+   npx wrangler pages secret put GITHUB_TOKEN --project-name=mononote
    ```
 
 ### Via GitHub Dashboard (Cloudflare Pages):
 - **Build command:** `npm run build`
 - **Build output directory:** `dist`
-- **Environment variables (Secrets):** Add `GEMINI_API_KEY`
+- **Environment variables (Secrets):** Add `GEMINI_API_KEY` and `GITHUB_TOKEN` (Fine-grained token with Contents read/write access on `proxzero/galaxy-subdomain`)
 - Cloudflare Pages automatically detects and deploys `/functions/api/**`.
 
 ## Troubleshooting Error 1101

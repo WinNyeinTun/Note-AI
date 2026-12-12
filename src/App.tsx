@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {onAuthStateChanged, type User} from 'firebase/auth';
 import {AlertCircle, Check, WifiOff, X} from 'lucide-react';
 import {AskAnswerPanel} from './components/AskAnswerPanel';
+import {GalaxyNodesModal} from './components/GalaxyNodesModal';
 import {NoteCard} from './components/NoteCard';
 import {NoteEditorModal} from './components/NoteEditorModal';
 import {QuickNoteInput} from './components/QuickNoteInput';
@@ -18,11 +19,14 @@ import {
 import {askNotesWithAI, organizeNoteWithAI} from './services/aiService';
 import {
   createCloudNote,
+  createGalaxySyncLog,
   deleteCloudNote,
+  deleteGalaxySyncLog,
   ensureUserPreferences,
   migrateNotesBatchToCloud,
   sanitizeDocId,
   saveUserPreferences,
+  subscribeGalaxyLogs,
   subscribeUserNotes,
   toggleCloudNoteChecklist,
   toggleCloudNotePinArchive,
@@ -32,6 +36,7 @@ import {
 import type {
   AskTurn,
   ChecklistItem,
+  GalaxySyncLog,
   Language,
   NavFilter,
   Note,
@@ -98,6 +103,9 @@ export default function App() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [galaxyLogs, setGalaxyLogs] = useState<GalaxySyncLog[]>([]);
+  const [galaxyModalOpen, setGalaxyModalOpen] = useState(false);
+  const [galaxySourceNote, setGalaxySourceNote] = useState<Note | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const localNotesRef = useRef<Note[]>(localNotes);
@@ -129,6 +137,7 @@ export default function App() {
       setAuthLoading(false);
       if (!nextUser) {
         setCloudNotes([]);
+        setGalaxyLogs([]);
         setCloudLoading(false);
       }
     });
@@ -204,9 +213,22 @@ export default function App() {
       }
     );
 
+    const unsubGalaxyLogs = subscribeGalaxyLogs(
+      user.uid,
+      (logs) => {
+        if (!active) return;
+        setGalaxyLogs(logs);
+      },
+      (err) => {
+        if (!active) return;
+        console.error('Galaxy logs subscription error:', err.message);
+      }
+    );
+
     return () => {
       active = false;
       unsubNotes();
+      unsubGalaxyLogs();
     };
   }, [user]);
 
@@ -532,10 +554,15 @@ export default function App() {
 
     try {
       const searchableNotes = notes.filter((n) => !n.archived);
+      const galaxyMemory = galaxyLogs.slice(0, 15).map((log) => {
+        const dt = new Date(log.createdAt).toLocaleString();
+        return `[${dt}] (${log.action}, ${log.nodeCount} nodes, sha ${log.commitSha.slice(0, 7) || 'n/a'}): ${log.summary}`;
+      });
       const res = await askNotesWithAI({
         question: q,
         notes: searchableNotes.length > 0 ? searchableNotes : notes,
         history: priorTurns,
+        galaxyMemory,
         language,
       });
       setAskTurns((prev) => [...prev, {role: 'assistant', text: res.answer}]);
@@ -711,6 +738,11 @@ export default function App() {
           onChangeLanguage={handleChangeLanguage}
           counts={counts}
           tagCounts={tagCounts}
+          onOpenGalaxyNodes={() => {
+            setGalaxySourceNote(null);
+            setGalaxyModalOpen(true);
+          }}
+          galaxyLogCount={galaxyLogs.length}
           t={t}
         />
 
@@ -927,10 +959,36 @@ export default function App() {
           onSave={handleUpdateNote}
           onDelete={handleDeleteNote}
           onClose={() => setEditingNoteId(null)}
+          onSyncToGalaxy={(noteToSync) => {
+            setGalaxySourceNote(noteToSync);
+            setGalaxyModalOpen(true);
+          }}
           language={language}
           t={t}
         />
       )}
+
+      <GalaxyNodesModal
+        open={galaxyModalOpen}
+        onClose={() => {
+          setGalaxyModalOpen(false);
+          setGalaxySourceNote(null);
+        }}
+        user={user}
+        onSignIn={handleSignIn}
+        galaxyLogs={galaxyLogs}
+        onRecordSyncLog={async (entry) => {
+          if (!user) return;
+          await createGalaxySyncLog(user.uid, entry, {themePreset, viewMode, language});
+        }}
+        onDeleteSyncLog={async (logId) => {
+          if (!user) return;
+          await deleteGalaxySyncLog(user.uid, logId);
+        }}
+        sourceNote={galaxySourceNote}
+        language={language}
+        t={t}
+      />
     </div>
   );
 }

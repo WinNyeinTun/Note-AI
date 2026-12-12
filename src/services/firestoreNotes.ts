@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -14,7 +15,15 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {db, handleFirestoreError, OperationType} from '../lib/firebase';
-import type {ChecklistItem, Language, Note, ThemePreset, ViewMode} from '../types/note';
+import type {
+  ChecklistItem,
+  GalaxySyncAction,
+  GalaxySyncLog,
+  Language,
+  Note,
+  ThemePreset,
+  ViewMode,
+} from '../types/note';
 
 export function sanitizeDocId(rawId: string): string {
   const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
@@ -365,3 +374,95 @@ export async function migrateNotesBatchToCloud(
     handleFirestoreError(error, OperationType.WRITE, userPath);
   }
 }
+
+export function subscribeGalaxyLogs(
+  userId: string,
+  onLogs: (logs: GalaxySyncLog[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const logsPath = `users/${userId}/galaxyLogs`;
+  const q = query(
+    collection(db, 'users', userId, 'galaxyLogs'),
+    where('ownerId', '==', userId),
+    limit(25)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const loaded: GalaxySyncLog[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data();
+        const rawAction = String(d.action || 'sync');
+        const action: GalaxySyncAction =
+          rawAction === 'add' ||
+          rawAction === 'update' ||
+          rawAction === 'remove' ||
+          rawAction === 'reorder' ||
+          rawAction === 'sync' ||
+          rawAction === 'rollback'
+            ? rawAction
+            : 'sync';
+        return {
+          id: docSnap.id,
+          action,
+          summary: typeof d.summary === 'string' ? d.summary : '',
+          commitSha: typeof d.commitSha === 'string' ? d.commitSha : '',
+          nodeCount: typeof d.nodeCount === 'number' ? d.nodeCount : 0,
+          snapshotContent: typeof d.snapshotContent === 'string' ? d.snapshotContent : '',
+          sourceNoteId:
+            typeof d.sourceNoteId === 'string' && d.sourceNoteId ? d.sourceNoteId : undefined,
+          createdAt: timestampToIso(d.createdAt),
+        };
+      });
+
+      loaded.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      onLogs(loaded);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, logsPath);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function createGalaxySyncLog(
+  userId: string,
+  entry: Omit<GalaxySyncLog, 'createdAt'>,
+  fallbackPrefs: SyncedUserPrefs
+): Promise<void> {
+  const safeId = sanitizeDocId(entry.id);
+  const logPath = `users/${userId}/galaxyLogs/${safeId}`;
+  try {
+    await ensureUserPreferences(userId, fallbackPrefs);
+    const payload: Record<string, unknown> = {
+      id: safeId,
+      ownerId: userId,
+      action: entry.action,
+      summary: (entry.summary || 'Updated servers.txt').trim().slice(0, 1000),
+      commitSha: (entry.commitSha || '').trim().slice(0, 64),
+      nodeCount: Math.max(0, Math.min(500, Math.trunc(entry.nodeCount))),
+      snapshotContent: (entry.snapshotContent || '').slice(0, 50000),
+      createdAt: serverTimestamp(),
+    };
+    if (entry.sourceNoteId && entry.sourceNoteId.trim()) {
+      payload.sourceNoteId = sanitizeDocId(entry.sourceNoteId.trim());
+    }
+    await setDoc(doc(db, 'users', userId, 'galaxyLogs', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, logPath);
+  }
+}
+
+export async function deleteGalaxySyncLog(userId: string, logId: string): Promise<void> {
+  const safeId = sanitizeDocId(logId);
+  const logPath = `users/${userId}/galaxyLogs/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'galaxyLogs', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, logPath);
+  }
+}
+

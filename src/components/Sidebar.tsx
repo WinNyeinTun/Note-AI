@@ -9,6 +9,7 @@ import {
   List,
   ListTodo,
   Pin,
+  Server,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -38,6 +39,8 @@ interface SidebarProps {
     archived: number;
   };
   tagCounts: Array<{tag: string; count: number}>;
+  onOpenGalaxyNodes: () => void;
+  galaxyLogCount: number;
   t: Translations;
 }
 
@@ -59,6 +62,8 @@ export function Sidebar({
   onChangeLanguage,
   counts,
   tagCounts,
+  onOpenGalaxyNodes,
+  galaxyLogCount,
   t,
 }: SidebarProps) {
   const navItems: Array<{id: NavFilter; label: string; icon: React.ReactNode; count: number}> = [
@@ -166,6 +171,35 @@ export function Sidebar({
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{t.recentDigest}</span>
+          </button>
+        </div>
+
+        {/* Galaxy Tunnel Direct Sync */}
+        <div
+          className="pt-4 border-t space-y-1"
+          style={{borderColor: 'var(--border-hairline)'}}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onOpenGalaxyNodes();
+              if (isMobileDrawer) onCloseMobile();
+            }}
+            className="w-full h-9 px-3 rounded-lg flex items-center justify-between text-[13px] transition-colors hover:bg-black/5 dark:hover:bg-white/5 whitespace-nowrap"
+            style={{color: 'var(--text-primary)'}}
+          >
+            <span className="flex items-center gap-2.5 truncate">
+              <Server className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t.galaxyNavLabel}</span>
+            </span>
+            {galaxyLogCount > 0 && (
+              <span
+                className="font-mono text-[11px] tabular-nums shrink-0 ml-2"
+                style={{color: 'var(--text-muted)'}}
+              >
+                {galaxyLogCount}
+              </span>
+            )}
           </button>
         </div>
 

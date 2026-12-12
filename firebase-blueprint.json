@@ -120,6 +120,69 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GalaxySyncLog": {
+      "title": "GalaxySyncLog",
+      "description": "Persistent history and AI memory entry for VLESS/Trojan servers.txt updates pushed from Mononote.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Log document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["add", "update", "remove", "reorder", "sync", "rollback"],
+          "description": "Type of servers.txt update performed."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Human- and AI-readable summary of what changed in servers.txt."
+        },
+        "commitSha": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "GitHub commit SHA produced when publishing servers.txt."
+        },
+        "nodeCount": {
+          "type": "integer",
+          "description": "Total number of server nodes after this update."
+        },
+        "snapshotContent": {
+          "type": "string",
+          "maxLength": 50000,
+          "description": "Full servers.txt snapshot at this commit for rollback and AI context."
+        },
+        "sourceNoteId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional Mononote note ID linked to this sync."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "action",
+        "summary",
+        "commitSha",
+        "nodeCount",
+        "snapshotContent",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -134,6 +197,12 @@
         "$ref": "#/entities/Note"
       },
       "description": "Personal notes subcollection owned exclusively by {userId}."
+    },
+    "/users/{userId}/galaxyLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/GalaxySyncLog"
+      },
+      "description": "Immutable history and AI memory of Galaxy Tunnel servers.txt updates owned by {userId}."
     }
   }
 }

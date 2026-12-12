@@ -115,6 +115,52 @@ service cloud.firestore {
         && (!('aiOrganizedAt' in data) || (data.aiOrganizedAt is string && data.aiOrganizedAt.size() <= 64));
     }
 
+    function isValidGalaxyLog(data, userId, logId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'action',
+          'summary',
+          'commitSha',
+          'nodeCount',
+          'snapshotContent',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'action',
+          'summary',
+          'commitSha',
+          'nodeCount',
+          'snapshotContent',
+          'sourceNoteId',
+          'createdAt'
+        ])
+        && data.id is string
+        && data.id.size() >= 1
+        && data.id.size() <= 128
+        && data.id == logId
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == userId
+        && data.action is string
+        && data.action in ['add', 'update', 'remove', 'reorder', 'sync', 'rollback']
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 1000
+        && data.commitSha is string
+        && data.commitSha.size() <= 64
+        && data.nodeCount is int
+        && data.nodeCount >= 0
+        && data.nodeCount <= 500
+        && data.snapshotContent is string
+        && data.snapshotContent.size() <= 50000
+        && (!('sourceNoteId' in data) || (data.sourceNoteId is string && data.sourceNoteId.size() <= 128))
+        && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if false;
@@ -165,6 +211,27 @@ service cloud.firestore {
           );
         allow delete: if isValidId(userId)
           && isValidId(noteId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /galaxyLogs/{logId} {
+        allow get: if isValidId(userId)
+          && isValidId(logId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(logId)
+          && isOwner(userId)
+          && isValidGalaxyLog(incoming(), userId, logId)
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(userId)
+          && isValidId(logId)
           && isOwner(userId)
           && existing().ownerId == request.auth.uid;
       }
